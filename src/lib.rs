@@ -103,6 +103,13 @@ pub(crate) fn panic_no_lib_found<S: std::fmt::Debug>(lib_name: &str, choices: &[
 pub(crate) fn get_lib_name_candidates(lib_name: &str) -> std::vec::Vec<std::string::String> {
     use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 
+    // NCCL has its own ABI version, independent of the CUDA toolkit version.
+    // Runtime-only Linux installations do not provide the unversioned linker name.
+    #[cfg(target_os = "linux")]
+    if lib_name == "nccl" {
+        return ["libnccl.so.2".into(), "libnccl.so".into()].into();
+    }
+
     let pointer_width = if cfg!(target_pointer_width = "32") {
         "32"
     } else if cfg!(target_pointer_width = "64") {
@@ -135,4 +142,13 @@ pub(crate) fn get_lib_name_candidates(lib_name: &str) -> std::vec::Vec<std::stri
         std::format!("{DLL_PREFIX}{lib_name}{DLL_SUFFIX}.1"),
     ]
     .into()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn nccl_uses_its_runtime_soname() {
+    assert_eq!(
+        get_lib_name_candidates("nccl"),
+        ["libnccl.so.2", "libnccl.so"]
+    );
 }

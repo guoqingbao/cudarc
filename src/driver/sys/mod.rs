@@ -90,10 +90,24 @@ pub use sys_13030::*;
 
 /// Check if the driver library is available on the system.
 pub fn is_available() -> bool {
-    let lib_name = "cuda";
-    let mut choices = crate::get_lib_name_candidates(lib_name);
+    driver_candidates()
+        .iter()
+        .any(|x| unsafe { Lib::new(x).is_ok() })
+}
+
+fn driver_candidates() -> std::vec::Vec<std::string::String> {
+    let mut choices = crate::get_lib_name_candidates("cuda");
     choices.extend(crate::get_lib_name_candidates("nvcuda"));
-    choices.iter().any(|x| unsafe { Lib::new(x).is_ok() })
+    // WSL projects the Windows host driver here. A Linux compatibility
+    // library earlier on LD_LIBRARY_PATH can load successfully but see no GPUs.
+    #[cfg(all(target_os = "linux", feature = "std"))]
+    {
+        const WSL_DRIVER: &str = "/usr/lib/wsl/lib/libcuda.so.1";
+        if std::path::Path::new(WSL_DRIVER).is_file() {
+            choices.insert(0, WSL_DRIVER.into());
+        }
+    }
+    choices
 }
 
 pub unsafe fn lib() -> &'static Lib {
@@ -101,8 +115,7 @@ pub unsafe fn lib() -> &'static Lib {
     LIB.get_or_init(|| {
         let lib_name = "cuda";
 
-        let mut choices = crate::get_lib_name_candidates(lib_name);
-        choices.extend(crate::get_lib_name_candidates("nvcuda"));
+        let choices = driver_candidates();
 
         for choice in choices.iter() {
             if let Ok(lib) = Lib::new(choice) {
